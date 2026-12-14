@@ -1,0 +1,21 @@
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+}
+
+/* Ensure Leaflet map tiles and controls sit cleanly below HeroUI overlays */
+.leaflet-container {
+  font-family: inherit;
+  z-index: 0;
+}
+
+.dark .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+}
