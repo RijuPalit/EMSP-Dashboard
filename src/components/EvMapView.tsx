@@ -54,6 +54,7 @@ interface EvMapViewProps {
   onSelectTokenUid: (uid: string) => void;
   activeSessions: MergedSession[];
   onSessionChanged: () => void;
+  vehicleCapacityKwh?: number | null;
   onSimulateStart?: (
     loc: OcpiLocation,
     evse: OcpiEvse,
@@ -89,6 +90,7 @@ export function EvMapView({
   onSelectTokenUid,
   activeSessions,
   onSessionChanged,
+  vehicleCapacityKwh,
   onSimulateStart,
   onSimulateStop,
 }: EvMapViewProps) {
@@ -647,6 +649,7 @@ export function EvMapView({
               onSelectTokenUid={onSelectTokenUid}
               activeSessions={activeSessions}
               onSessionChanged={onSessionChanged}
+              vehicleCapacityKwh={vehicleCapacityKwh}
               isPreviewMode={isPreviewMode}
               onSimulateStart={onSimulateStart}
               onSimulateStop={onSimulateStop}

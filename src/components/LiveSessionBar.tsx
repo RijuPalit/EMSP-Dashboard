@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useState } from "react";
 import {
   Activity,
+  BatteryCharging,
   Clock,
   Gauge,
   IndianRupee,
@@ -15,6 +16,12 @@ import ShinyText from "@/components/ShinyText";
 import SpotlightCard from "@/components/SpotlightCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import {
   Select,
@@ -30,7 +37,10 @@ import {
 } from "@/components/ui/tooltip";
 import { api } from "../api/client";
 import type { MergedSession } from "../hooks/useEmspData";
-import { formatDuration } from "../utils/evHelpers";
+import {
+  calculateSessionChargePercentage,
+  formatDuration,
+} from "../utils/evHelpers";
 
 interface LiveSessionBarProps {
   activeSessions: MergedSession[];
@@ -42,6 +52,8 @@ interface LiveSessionBarProps {
   isPreviewMode: boolean;
   onSimulateStop?: (sessionId: string) => void;
   isDark?: boolean;
+  vehicleCapacityKwh?: number | null;
+  onUpdateVehicleCapacity?: (kwh: number | null) => void;
 }
 
 interface ChargingSessionCardProps {
@@ -53,6 +65,8 @@ interface ChargingSessionCardProps {
   isStopping: boolean;
   onStop: (session: MergedSession) => void;
   isDark: boolean;
+  vehicleCapacityKwh: number | null;
+  onUpdateVehicleCapacity?: (kwh: number | null) => void;
 }
 
 function ChargingSessionCard({
@@ -64,24 +78,55 @@ function ChargingSessionCard({
   isStopping,
   onStop,
   isDark,
+  vehicleCapacityKwh,
+  onUpdateVehicleCapacity,
 }: ChargingSessionCardProps) {
   const [borderActive, setBorderActive] = useState(true);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [capacityInput, setCapacityInput] = useState<string>(
+    vehicleCapacityKwh != null ? String(vehicleCapacityKwh) : ""
+  );
+
+  useEffect(() => {
+    setCapacityInput(
+      vehicleCapacityKwh != null ? String(vehicleCapacityKwh) : ""
+    );
+  }, [vehicleCapacityKwh]);
 
   useEffect(() => {
     const id = window.setTimeout(() => setBorderActive(false), 1200);
     return () => window.clearTimeout(id);
   }, []);
 
-  const soc =
-    session.socPercent ?? Math.min(98, Math.round(25 + session.kwh * 2.2));
-  const fill = Math.max(0.12, Math.min(0.98, soc / 100));
+  const { percent, source } = calculateSessionChargePercentage(
+    session,
+    vehicleCapacityKwh
+  );
+  const fill =
+    percent !== null ? Math.max(0.12, Math.min(0.98, percent / 100)) : 0.35;
   const powerKw = session.powerKw ?? 22;
   const isFastDc = powerKw >= 50;
-  const orbColor = soc >= 80 || isFastDc ? "#06b6d4" : "#10b981";
+  const isHighCharge = percent !== null && percent >= 80;
+  const orbColor = isHighCharge || isFastDc ? "#06b6d4" : "#10b981";
   const powerFactor = Math.min(1, Math.max(0, powerKw / 150));
   const crackle = Number((0.45 + powerFactor * 0.45).toFixed(2));
   const speed = Number((0.9 + powerFactor * 0.7).toFixed(2));
   const dustSpeed = Number((0.85 + powerFactor * 0.85).toFixed(2));
+
+  const handleSaveCapacity = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(capacityInput);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      onUpdateVehicleCapacity?.(parsed);
+      setPopoverOpen(false);
+    }
+  };
+
+  const handleClearCapacity = () => {
+    setCapacityInput("");
+    onUpdateVehicleCapacity?.(null);
+    setPopoverOpen(false);
+  };
 
   return (
     <ElectricBorder
@@ -135,18 +180,37 @@ function ChargingSessionCard({
               hoverStrength={0.7}
             />
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-foreground drop-shadow-xs">
-                <CountUp to={soc} duration={0.6} trigger="load" suffix="%" />
-              </span>
-              <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                SoC
-              </span>
+              {source === "none" || percent === null ? (
+                <>
+                  <span className="text-lg sm:text-xl font-bold tabular-nums tracking-tight text-foreground drop-shadow-xs">
+                    {session.kwh.toFixed(2)}
+                  </span>
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    kWh
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-tight text-foreground drop-shadow-xs">
+                    <CountUp
+                      to={percent}
+                      decimals={percent % 1 !== 0 ? 1 : 0}
+                      duration={0.6}
+                      trigger="load"
+                      suffix="%"
+                    />
+                  </span>
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {source === "backend" ? "SoC" : "Charged"}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
           {/* Right Bento Content */}
           <div className="flex-1 min-w-0 space-y-3.5">
-            {/* Header Row: Identity, Poll Controls, Sparkline & Stop Action */}
+            {/* Header Row: Identity, Poll Controls, EV Capacity & Stop Action */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
@@ -213,8 +277,63 @@ function ChargingSessionCard({
                 </div>
               </div>
 
-              {/* Stop Button */}
-              <div className="flex items-center gap-2.5 shrink-0">
+              {/* EV Battery Capacity Popover + Stop Button */}
+              <div className="flex items-center gap-2 shrink-0">
+                {onUpdateVehicleCapacity && (
+                  <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5 text-xs"
+                      >
+                        <BatteryCharging className="w-3.5 h-3.5 text-emerald-500" />
+                        {vehicleCapacityKwh != null
+                          ? `EV: ${vehicleCapacityKwh} kWh`
+                          : "Set EV kWh"}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-64 p-3 space-y-2.5" align="end">
+                      <div className="space-y-1">
+                        <div className="text-xs font-semibold text-foreground">
+                          EV Battery Capacity (kWh)
+                        </div>
+                        <p className="text-[11px] text-muted-foreground leading-snug">
+                          Used to calculate charge % from kWh consumed when BMS
+                          SoC is unavailable.
+                        </p>
+                      </div>
+                      <form onSubmit={handleSaveCapacity} className="space-y-2">
+                        <Input
+                          type="number"
+                          step="0.1"
+                          min="1"
+                          placeholder="e.g. 40.5"
+                          value={capacityInput}
+                          onChange={(e) => setCapacityInput(e.target.value)}
+                          className="h-8 text-xs"
+                          aria-label="EV battery capacity in kWh"
+                        />
+                        <div className="flex items-center justify-end gap-1.5">
+                          {vehicleCapacityKwh != null && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={handleClearCapacity}
+                            >
+                              Clear
+                            </Button>
+                          )}
+                          <Button type="submit" size="xs">
+                            Save
+                          </Button>
+                        </div>
+                      </form>
+                    </PopoverContent>
+                  </Popover>
+                )}
+
                 <Button
                   variant="destructive"
                   size="sm"
@@ -268,23 +387,41 @@ function ChargingSessionCard({
               </div>
             </div>
 
-            {/* SoC Progress Footer */}
+            {/* SoC / Charge Progress Footer */}
             <div className="space-y-1.5">
-              <div className="flex justify-between text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap justify-between gap-2 text-[11px] text-muted-foreground">
                 <span>
                   {session.meterValueWh != null
                     ? `Meter Register: ${session.meterValueWh.toLocaleString()} Wh`
                     : `Token: ${session.idTag}`}
                 </span>
-                <span className="tabular-nums font-medium text-foreground">
-                  Est. SoC {soc}%
-                </span>
+                {source === "backend" && percent !== null && (
+                  <span className="tabular-nums font-medium text-foreground">
+                    BMS SoC {percent}%
+                  </span>
+                )}
+                {source === "calculated" && percent !== null && (
+                  <span className="tabular-nums font-medium text-foreground">
+                    Charged {percent}% of {vehicleCapacityKwh} kWh
+                  </span>
+                )}
+                {source === "none" && (
+                  <span className="text-amber-600 dark:text-amber-400 font-medium">
+                    BMS SoC unavailable — add EV battery capacity to calculate %
+                  </span>
+                )}
               </div>
-              <Progress
-                aria-label="Estimated battery state of charge"
-                value={soc}
-                className="h-1.5"
-              />
+              {percent !== null && (
+                <Progress
+                  aria-label={
+                    source === "backend"
+                      ? "Battery state of charge"
+                      : "Calculated charge percentage"
+                  }
+                  value={percent}
+                  className="h-1.5"
+                />
+              )}
             </div>
           </div>
         </div>
@@ -303,6 +440,8 @@ export function LiveSessionBar({
   isPreviewMode,
   onSimulateStop,
   isDark = false,
+  vehicleCapacityKwh = null,
+  onUpdateVehicleCapacity,
 }: LiveSessionBarProps) {
   const [, setTick] = useState(0);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
@@ -350,6 +489,8 @@ export function LiveSessionBar({
           isStopping={stoppingId === session.id}
           onStop={handleStop}
           isDark={isDark}
+          vehicleCapacityKwh={vehicleCapacityKwh}
+          onUpdateVehicleCapacity={onUpdateVehicleCapacity}
         />
       ))}
     </div>

@@ -35,7 +35,12 @@ import { WalletTokensView } from "./components/WalletTokensView";
 import { SAMPLE_LOCATIONS, SAMPLE_TARIFFS } from "./data/sampleGrid";
 import { useEmspData, type MergedSession } from "./hooks/useEmspData";
 import type { OcpiEvse, OcpiLocation } from "./types/ocpi";
-import { getStationAvailability, getTariffRateLabel } from "./utils/evHelpers";
+import {
+  getStationAvailability,
+  getStoredVehicleCapacityKwh,
+  getTariffRateLabel,
+  setStoredVehicleCapacityKwh,
+} from "./utils/evHelpers";
 
 export function App() {
   const {
@@ -66,6 +71,15 @@ export function App() {
   // Sample Grid Preview state (only used when CSMS DB has 0 locations and user opts in)
   const [isPreviewMode, setIsPreviewMode] = useState<boolean>(false);
   const [simSessions, setSimSessions] = useState<MergedSession[]>([]);
+  const [vehicleCapacityKwh, setVehicleCapacityKwh] = useState<number | null>(
+    () => getStoredVehicleCapacityKwh()
+  );
+
+  const handleUpdateVehicleCapacity = (kwh: number | null) => {
+    const valid = kwh != null && Number.isFinite(kwh) && kwh > 0 ? kwh : null;
+    setStoredVehicleCapacityKwh(valid);
+    setVehicleCapacityKwh(valid);
+  };
 
   useEffect(() => {
     if (tokens.length > 0 && !tokens.some((t) => t.uid === selectedTokenUid)) {
@@ -383,6 +397,8 @@ export function App() {
           isPreviewMode={isPreviewMode}
           onSimulateStop={handleSimulateStop}
           isDark={isDark}
+          vehicleCapacityKwh={vehicleCapacityKwh}
+          onUpdateVehicleCapacity={handleUpdateVehicleCapacity}
         />
 
         {/* Primary Driver Tabs */}
@@ -438,6 +454,7 @@ export function App() {
               onSessionChanged={() => refresh(true)}
               onSimulateStart={handleSimulateStart}
               onSimulateStop={handleSimulateStop}
+              vehicleCapacityKwh={vehicleCapacityKwh}
             />
           </TabsContent>
 
@@ -456,6 +473,8 @@ export function App() {
               selectedTokenUid={selectedTokenUid}
               onSelectTokenUid={setSelectedTokenUid}
               onRefresh={() => refresh(true)}
+              vehicleCapacityKwh={vehicleCapacityKwh}
+              onUpdateVehicleCapacity={handleUpdateVehicleCapacity}
             />
           </TabsContent>
 

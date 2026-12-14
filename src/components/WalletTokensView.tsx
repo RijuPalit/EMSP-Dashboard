@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
+  BatteryCharging,
   CheckCircle2,
   CreditCard,
   Plus,
   ShieldCheck,
+  Trash2,
   User,
   Wallet,
 } from "lucide-react";
@@ -32,7 +34,11 @@ interface WalletTokensViewProps {
   selectedTokenUid: string;
   onSelectTokenUid: (uid: string) => void;
   onRefresh: () => void;
+  vehicleCapacityKwh?: number | null;
+  onUpdateVehicleCapacity?: (kwh: number | null) => void;
 }
+
+const EV_CAPACITY_PRESETS = [30, 40.5, 50.3, 60.5, 72.6] as const;
 
 export function WalletTokensView({
   tokens,
@@ -40,15 +46,40 @@ export function WalletTokensView({
   selectedTokenUid,
   onSelectTokenUid,
   onRefresh,
+  vehicleCapacityKwh = null,
+  onUpdateVehicleCapacity,
 }: WalletTokensViewProps) {
   const [newTag, setNewTag] = useState("");
   const [newName, setNewName] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [creating, setCreating] = useState(false);
+  const [capacityInput, setCapacityInput] = useState(
+    vehicleCapacityKwh != null && vehicleCapacityKwh > 0 ? String(vehicleCapacityKwh) : ""
+  );
   const [authStatus, setAuthStatus] = useState<{
     type: "success" | "danger";
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    setCapacityInput(
+      vehicleCapacityKwh != null && vehicleCapacityKwh > 0 ? String(vehicleCapacityKwh) : ""
+    );
+  }, [vehicleCapacityKwh]);
+
+  const parsedCapacity = Number(capacityInput);
+  const isCapacityValid = Number.isFinite(parsedCapacity) && parsedCapacity > 0;
+
+  const handleSaveCapacity = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isCapacityValid) return;
+    onUpdateVehicleCapacity?.(Math.round(parsedCapacity * 10) / 10);
+  };
+
+  const handleClearCapacity = () => {
+    setCapacityInput("");
+    onUpdateVehicleCapacity?.(null);
+  };
 
   const selectedDriver = users.find((u) => u.id_tag === selectedTokenUid);
   const selectedBalance = Number(selectedDriver?.wallet_balance ?? 0);
@@ -277,6 +308,84 @@ export function WalletTokensView({
               </span>
             </div>
           </SpotlightCard>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <BatteryCharging className="w-4 h-4 text-primary" />
+                  EV Vehicle Battery Capacity
+                </CardTitle>
+                <Badge
+                  variant={vehicleCapacityKwh ? "secondary" : "outline"}
+                  className={
+                    vehicleCapacityKwh
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 tabular-nums"
+                      : undefined
+                  }
+                >
+                  {vehicleCapacityKwh ? `${vehicleCapacityKwh} kWh` : "Not configured"}
+                </Badge>
+              </div>
+              <CardDescription>
+                Stored locally in your browser. Used to calculate charge % from kWh consumed
+                when the charger does not report BMS SoC.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {EV_CAPACITY_PRESETS.map((preset) => (
+                  <Button
+                    key={preset}
+                    type="button"
+                    size="sm"
+                    variant={vehicleCapacityKwh === preset ? "default" : "outline"}
+                    className="h-7 px-2.5 text-xs tabular-nums"
+                    onClick={() => {
+                      setCapacityInput(String(preset));
+                      onUpdateVehicleCapacity?.(preset);
+                    }}
+                  >
+                    {preset} kWh
+                  </Button>
+                ))}
+              </div>
+
+              <form onSubmit={handleSaveCapacity} className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ev-battery-capacity">Battery Capacity (kWh)</Label>
+                  <Input
+                    id="ev-battery-capacity"
+                    type="number"
+                    step="0.1"
+                    min="1"
+                    value={capacityInput}
+                    onChange={(e) => setCapacityInput(e.target.value)}
+                    placeholder="e.g. 40.5"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="submit"
+                    className="flex-1"
+                    disabled={!isCapacityValid}
+                  >
+                    Save Capacity
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleClearCapacity}
+                    disabled={!vehicleCapacityKwh && !capacityInput}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Clear
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
 
           <Card>
             <CardHeader className="pb-3">

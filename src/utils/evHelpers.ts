@@ -156,3 +156,53 @@ export function getShortConnectorLabel(standard?: string): string {
   if (standard.includes("T2")) return "Type 2";
   return standard.replace(/_/g, " ");
 }
+
+export const VEHICLE_CAPACITY_STORAGE_KEY = "emsp_vehicle_battery_kwh";
+
+export function getStoredVehicleCapacityKwh(): number | null {
+  try {
+    const raw = localStorage.getItem(VEHICLE_CAPACITY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredVehicleCapacityKwh(kwh: number | null): void {
+  try {
+    if (kwh != null && Number.isFinite(kwh) && kwh > 0) {
+      localStorage.setItem(VEHICLE_CAPACITY_STORAGE_KEY, String(kwh));
+    } else {
+      localStorage.removeItem(VEHICLE_CAPACITY_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function calculateSessionChargePercentage(
+  session: { socPercent?: number; kwh: number },
+  vehicleCapacityKwh: number | null
+): { percent: number | null; source: "backend" | "calculated" | "none" } {
+  if (session.socPercent != null && Number.isFinite(session.socPercent)) {
+    return {
+      percent: Math.min(100, Math.max(0, Math.round(session.socPercent * 10) / 10)),
+      source: "backend",
+    };
+  }
+  if (
+    vehicleCapacityKwh != null &&
+    Number.isFinite(vehicleCapacityKwh) &&
+    vehicleCapacityKwh > 0
+  ) {
+    const pct = (Math.max(0, session.kwh) / vehicleCapacityKwh) * 100;
+    const percent = Math.min(100, Math.max(0, Math.round(pct * 10) / 10));
+    return { percent, source: "calculated" };
+  }
+  return { percent: null, source: "none" };
+}

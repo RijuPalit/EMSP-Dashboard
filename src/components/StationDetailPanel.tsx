@@ -43,6 +43,7 @@ import type {
   OcpiToken,
 } from "../types/ocpi";
 import {
+  calculateSessionChargePercentage,
   formatConnectorStandard,
   getEvseStatusColor,
   getLocationCoords,
@@ -59,6 +60,7 @@ interface StationDetailPanelProps {
   onSelectTokenUid: (uid: string) => void;
   activeSessions: MergedSession[];
   onSessionChanged: () => void;
+  vehicleCapacityKwh?: number | null;
   isPreviewMode: boolean;
   onSimulateStart?: (
     loc: OcpiLocation,
@@ -95,6 +97,7 @@ export function StationDetailPanel({
   onSelectTokenUid,
   activeSessions,
   onSessionChanged,
+  vehicleCapacityKwh = null,
   isPreviewMode,
   onSimulateStart,
   onSimulateStop,
@@ -455,16 +458,9 @@ export function StationDetailPanel({
 
             const evseStatusLabel = activeOnEvse ? "CHARGING" : evse.status;
             const evseColor = getEvseStatusColor(evseStatusLabel);
-            const activeSoc = activeOnEvse
-              ? Math.max(
-                0,
-                Math.min(
-                  100,
-                  activeOnEvse.socPercent ??
-                  Math.round(25 + activeOnEvse.kwh * 2.5)
-                )
-              )
-              : 0;
+            const chargeInfo = activeOnEvse
+              ? calculateSessionChargePercentage(activeOnEvse, vehicleCapacityKwh)
+              : { percent: null, source: "none" as const };
 
             return (
               <Card
@@ -514,11 +510,17 @@ export function StationDetailPanel({
                         theme={isDark ? "dark" : "light"}
                         size={0.85}
                         particleCount={3500}
-                        fill={Math.max(0.15, Math.min(0.98, activeSoc / 100))}
+                        fill={
+                          chargeInfo.percent !== null
+                            ? Math.max(0.12, Math.min(0.98, chargeInfo.percent / 100))
+                            : 0.35
+                        }
                         interactive
                       />
-                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-bold tabular-nums text-foreground drop-shadow-sm">
-                        {activeSoc}%
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[10px] font-bold tabular-nums text-foreground drop-shadow-sm">
+                        {chargeInfo.percent !== null
+                          ? `${chargeInfo.percent}%`
+                          : `${activeOnEvse.kwh.toFixed(1)}`}
                       </span>
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
@@ -540,10 +542,18 @@ export function StationDetailPanel({
                           </strong>
                         </span>
                         <span>
-                          SoC:{" "}
-                          <strong className="text-foreground">
-                            {activeSoc}%
-                          </strong>
+                          {chargeInfo.percent !== null ? (
+                            <>
+                              {chargeInfo.source === "calculated"
+                                ? "Charged:"
+                                : "SoC:"}{" "}
+                              <strong className="text-foreground">
+                                {chargeInfo.percent}%
+                              </strong>
+                            </>
+                          ) : (
+                            "SoC: N/A (set EV capacity)"
+                          )}
                         </span>
                       </div>
                     </div>
