@@ -4,12 +4,19 @@ function parseValidCoords(
   latVal: unknown,
   lngVal: unknown
 ): [number, number] | null {
+  if (latVal === null || latVal === undefined || lngVal === null || lngVal === undefined) {
+    return null;
+  }
+  if (typeof latVal === "string" && latVal.trim() === "") return null;
+  if (typeof lngVal === "string" && lngVal.trim() === "") return null;
+
   const lat = Number(latVal);
   const lng = Number(lngVal);
-  if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
-    return [lat, lng];
-  }
-  return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (lat === 0 && lng === 0) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+
+  return [lat, lng];
 }
 
 export function getLocationCoords(loc: OcpiLocation): [number, number] | null {

@@ -1,25 +1,47 @@
 import { useEffect, useState } from "react";
 import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  CloseButton,
-  Separator,
-  Spinner,
-} from "@heroui/react";
-import {
+  AlertCircle,
   BatteryCharging,
+  CheckCircle2,
   ExternalLink,
+  Info,
+  Loader2,
   MapPin,
   Play,
   ShieldCheck,
   Square,
+  X,
   Zap,
 } from "lucide-react";
+import BlurText from "@/components/BlurText";
+import CrystalizedBall from "@/components/CrystalizedBall";
+import ShinyText from "@/components/ShinyText";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { api } from "../api/client";
 import type { MergedSession } from "../hooks/useEmspData";
-import type { OcpiEvse, OcpiLocation, OcpiTariff, OcpiToken } from "../types/ocpi";
+import type {
+  OcpiEvse,
+  OcpiLocation,
+  OcpiTariff,
+  OcpiToken,
+} from "../types/ocpi";
 import {
   formatConnectorStandard,
   getEvseStatusColor,
@@ -30,6 +52,7 @@ import {
 interface StationDetailPanelProps {
   location: OcpiLocation | null;
   onClose: () => void;
+  isDark?: boolean;
   tariffs: OcpiTariff[];
   tokens: OcpiToken[];
   selectedTokenUid: string;
@@ -37,13 +60,35 @@ interface StationDetailPanelProps {
   activeSessions: MergedSession[];
   onSessionChanged: () => void;
   isPreviewMode: boolean;
-  onSimulateStart?: (loc: OcpiLocation, evse: OcpiEvse, connectorId: string) => void;
+  onSimulateStart?: (
+    loc: OcpiLocation,
+    evse: OcpiEvse,
+    connectorId: string
+  ) => void;
   onSimulateStop?: (sessionId: string) => void;
+}
+
+function getEvseBadgeClasses(
+  color: "success" | "accent" | "warning" | "danger" | "default"
+) {
+  switch (color) {
+    case "success":
+      return "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/25";
+    case "accent":
+      return "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/25";
+    case "warning":
+      return "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/25";
+    case "danger":
+      return "bg-destructive/15 text-destructive border-destructive/25";
+    default:
+      return "bg-muted text-muted-foreground border-border";
+  }
 }
 
 export function StationDetailPanel({
   location,
   onClose,
+  isDark = false,
   tariffs,
   tokens,
   selectedTokenUid,
@@ -223,73 +268,140 @@ export function StationDetailPanel({
   };
 
   return (
-    <Card className="p-4 border border-border shadow-surface">
+    <Card className="p-4 gap-0 border border-border bg-card/95 backdrop-blur-md shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold text-foreground truncate">
-              {detailedLocation.name}
-            </h2>
-            {loadingDetail && <Spinner size="sm" />}
+            <BlurText
+              key={detailedLocation.id}
+              text={detailedLocation.name}
+              animateBy="words"
+              stepDuration={0.25}
+              trigger="load"
+              className="text-lg font-semibold text-foreground truncate"
+            />
+            {loadingDetail && (
+              <Loader2 className="size-4 animate-spin text-muted-foreground shrink-0" />
+            )}
           </div>
-          <p className="text-sm text-muted flex items-center gap-1.5 mt-0.5">
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
+          <p className="text-sm text-muted-foreground flex items-center gap-1.5 mt-0.5">
+            <MapPin className="size-3.5 shrink-0" />
             <span>
               {detailedLocation.address}
               {detailedLocation.city ? `, ${detailedLocation.city}` : ""}
+              {detailedLocation.postal_code
+                ? ` ${detailedLocation.postal_code}`
+                : ""}
             </span>
           </p>
+          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {coords ? (
+              <Badge
+                variant="outline"
+                className="text-[11px] font-mono tabular-nums text-muted-foreground"
+              >
+                {coords[0].toFixed(6)}, {coords[1].toFixed(6)}
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="text-[11px] text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10"
+              >
+                Location coordinates unavailable
+              </Badge>
+            )}
+            {detailedLocation.operator?.name && (
+              <Badge variant="secondary" className="text-[11px]">
+                {detailedLocation.operator.name}
+              </Badge>
+            )}
+            {detailedLocation.time_zone && (
+              <Badge
+                variant="outline"
+                className="text-[11px] text-muted-foreground"
+              >
+                {detailedLocation.time_zone}
+              </Badge>
+            )}
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {coords && (
-            <Button
-              size="sm"
-              variant="outline"
-              onPress={() =>
-                window.open(
-                  `https://www.google.com/maps/dir/?api=1&destination=${coords[0]},${coords[1]}`,
-                  "_blank",
-                  "noopener,noreferrer"
-                )
-              }
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Directions
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    window.open(
+                      `https://www.google.com/maps/dir/?api=1&destination=${coords[0]},${coords[1]}`,
+                      "_blank",
+                      "noopener,noreferrer"
+                    )
+                  }
+                >
+                  <ExternalLink className="size-3.5" />
+                  Directions
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Open in Google Maps</TooltipContent>
+            </Tooltip>
           )}
-          <CloseButton onPress={onClose} aria-label="Close station details" />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={onClose}
+                aria-label="Close station details"
+              >
+                <X className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Close panel</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
       <Separator className="my-3" />
 
       {/* Driver Token & Tariff Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 bg-surface-secondary rounded-xl p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 bg-muted/60 rounded-xl p-3 border border-border/60">
         <div className="flex items-center gap-2 text-xs">
-          <ShieldCheck className="w-4 h-4 text-accent" />
-          <span className="text-muted">Active Token:</span>
+          <ShieldCheck className="size-4 text-primary shrink-0" />
+          <span className="text-muted-foreground">Active Token:</span>
           {tokens.length > 0 ? (
-            <select
+            <Select
               value={selectedTokenUid}
-              onChange={(e) => onSelectTokenUid(e.target.value)}
-              className="bg-field text-field-foreground border border-border rounded-lg px-2 py-1 text-xs font-medium"
-              aria-label="Select driver RFID token"
+              onValueChange={onSelectTokenUid}
             >
-              {tokens.map((t) => (
-                <option key={t.uid} value={t.uid}>
-                  {t.uid} ({t.issuer})
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                size="sm"
+                aria-label="Select driver RFID token"
+                className="h-7 text-xs font-medium bg-background"
+              >
+                <SelectValue placeholder="Select token" />
+              </SelectTrigger>
+              <SelectContent>
+                {tokens.map((t) => (
+                  <SelectItem key={t.uid} value={t.uid} className="text-xs">
+                    {t.uid} ({t.issuer})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
-            <Chip size="sm" variant="soft" color="accent">
+            <Badge
+              variant="secondary"
+              className="bg-primary/10 text-primary border-primary/20"
+            >
               {selectedTokenUid || "TAG-001"}
-            </Chip>
+            </Badge>
           )}
         </div>
 
-        <div className="text-xs text-muted">
+        <div className="text-xs text-muted-foreground">
           Tariff:{" "}
           <span className="font-semibold text-foreground">
             {getTariffRateLabel(defaultTariff)}
@@ -299,109 +411,210 @@ export function StationDetailPanel({
 
       {feedback && (
         <Alert
-          status={feedback.type}
-          className="mb-4"
+          variant={feedback.type === "danger" ? "destructive" : "default"}
+          className={cn(
+            "mb-4",
+            feedback.type === "success" &&
+            "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+            feedback.type === "accent" &&
+            "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+          )}
         >
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Description>{feedback.message}</Alert.Description>
-          </Alert.Content>
+          {feedback.type === "danger" ? (
+            <AlertCircle className="size-4" />
+          ) : feedback.type === "success" ? (
+            <CheckCircle2 className="size-4" />
+          ) : (
+            <Info className="size-4" />
+          )}
+          <AlertDescription className="text-xs text-current">
+            {feedback.message}
+          </AlertDescription>
         </Alert>
       )}
 
       {/* EVSEs & Connectors */}
       <div className="space-y-3">
-        {(detailedLocation.evses ?? []).map((evse) => {
-          const activeOnEvse = activeSessions.find(
-            (s) =>
-              s.evseUid === evse.uid ||
-              s.chargePointId === evse.uid ||
-              s.chargePointId === evse.evse_id
-          );
+        {(detailedLocation.evses ?? []).length === 0 ? (
+          <Card className="p-6 text-center gap-0 bg-muted/40 border border-border shadow-none">
+            <p className="text-sm font-medium text-foreground">
+              No EVSEs registered at this location yet.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Connect an OCPP charger to this station in your CSMS to publish connectors.
+            </p>
+          </Card>
+        ) : (
+          (detailedLocation.evses ?? []).map((evse) => {
+            const activeOnEvse = activeSessions.find(
+              (s) =>
+                s.evseUid === evse.uid ||
+                s.chargePointId === evse.uid ||
+                s.chargePointId === evse.evse_id
+            );
 
-          return (
-            <Card
-              key={evse.uid}
-              variant="secondary"
-              className="p-3.5 border border-border"
-            >
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2 min-w-0">
-                  <BatteryCharging className="w-4 h-4 text-accent shrink-0" />
-                  <span className="font-semibold text-sm truncate">
-                    {evse.evse_id || evse.uid}
-                  </span>
-                </div>
-                <Chip
-                  size="sm"
-                  variant="soft"
-                  color={getEvseStatusColor(
-                    activeOnEvse ? "CHARGING" : evse.status
-                  )}
-                >
-                  {activeOnEvse ? "CHARGING" : evse.status}
-                </Chip>
-              </div>
+            const evseStatusLabel = activeOnEvse ? "CHARGING" : evse.status;
+            const evseColor = getEvseStatusColor(evseStatusLabel);
+            const activeSoc = activeOnEvse
+              ? Math.max(
+                0,
+                Math.min(
+                  100,
+                  activeOnEvse.socPercent ??
+                  Math.round(25 + activeOnEvse.kwh * 2.5)
+                )
+              )
+              : 0;
 
-              <div className="space-y-2">
-                {(evse.connectors ?? []).map((conn) => {
-                  const key = `${evse.uid}-${conn.id}`;
-                  const powerKw = conn.max_electric_power
-                    ? Math.round(conn.max_electric_power / 1000)
-                    : null;
-                  const isAvailable =
-                    !activeOnEvse &&
-                    (evse.status?.toUpperCase() === "AVAILABLE" ||
-                      conn.status?.toUpperCase() === "AVAILABLE");
-
-                  return (
-                    <div
-                      key={conn.id}
-                      className="flex items-center justify-between gap-2 bg-surface rounded-xl p-2.5 border border-border-secondary"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                          <Zap className="w-3.5 h-3.5 text-accent" />
-                          <span>
-                            #{conn.id} • {formatConnectorStandard(conn.standard)}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-muted mt-0.5">
-                          {powerKw ? `${powerKw} kW` : "Standard"} •{" "}
-                          {conn.power_type || "AC"}
-                        </div>
-                      </div>
-
-                      {activeOnEvse ? (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          isDisabled={busyKey === `stop-${activeOnEvse.id}`}
-                          onPress={() => handleStop(activeOnEvse)}
-                        >
-                          <Square className="w-3.5 h-3.5" />
-                          {busyKey === `stop-${activeOnEvse.id}`
-                            ? "Stopping..."
-                            : "Stop"}
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant={isAvailable ? "primary" : "secondary"}
-                          isDisabled={busyKey === key}
-                          onPress={() => handleStart(evse, conn.id)}
-                        >
-                          <Play className="w-3.5 h-3.5" />
-                          {busyKey === key ? "Starting..." : "Start"}
-                        </Button>
+            return (
+              <Card
+                key={evse.uid}
+                className={cn(
+                  "p-3.5 gap-0 border shadow-none transition-colors",
+                  activeOnEvse
+                    ? "bg-emerald-500/5 border-emerald-500/30"
+                    : "bg-muted/40 border-border"
+                )}
+              >
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BatteryCharging
+                      className={cn(
+                        "size-4 shrink-0",
+                        activeOnEvse ? "text-emerald-500" : "text-primary"
                       )}
+                    />
+                    <span className="font-semibold text-sm truncate">
+                      {evse.evse_id || evse.uid}
+                    </span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={cn("shrink-0", getEvseBadgeClasses(evseColor))}
+                  >
+                    {activeOnEvse ? (
+                      <ShinyText
+                        text="CHARGING"
+                        color="#0284c7"
+                        shineColor="#7dd3fc"
+                        speed={2.2}
+                      />
+                    ) : (
+                      evseStatusLabel
+                    )}
+                  </Badge>
+                </div>
+
+                {activeOnEvse && (
+                  <div className="mb-3 flex items-center gap-3 rounded-xl border border-emerald-500/20 bg-card/80 p-2.5">
+                    <div className="relative size-14 shrink-0">
+                      <CrystalizedBall
+                        preset="aurora"
+                        color="#10b981"
+                        theme={isDark ? "dark" : "light"}
+                        size={0.85}
+                        particleCount={3500}
+                        fill={Math.max(0.15, Math.min(0.98, activeSoc / 100))}
+                        interactive
+                      />
+                      <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-bold tabular-nums text-foreground drop-shadow-sm">
+                        {activeSoc}%
+                      </span>
                     </div>
-                  );
-                })}
-              </div>
-            </Card>
-          );
-        })}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-muted-foreground">
+                          Live Session
+                        </span>
+                        <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {activeOnEvse.kwh.toFixed(2)} kWh
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
+                        <span>
+                          Power:{" "}
+                          <strong className="text-foreground">
+                            {activeOnEvse.powerKw != null
+                              ? `${activeOnEvse.powerKw.toFixed(1)} kW`
+                              : "Active"}
+                          </strong>
+                        </span>
+                        <span>
+                          SoC:{" "}
+                          <strong className="text-foreground">
+                            {activeSoc}%
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {(evse.connectors ?? []).map((conn) => {
+                    const key = `${evse.uid}-${conn.id}`;
+                    const powerKw = conn.max_electric_power
+                      ? Math.round(conn.max_electric_power / 1000)
+                      : null;
+                    const isAvailable =
+                      !activeOnEvse &&
+                      (evse.status?.toUpperCase() === "AVAILABLE" ||
+                        conn.status?.toUpperCase() === "AVAILABLE");
+                    const connTariff =
+                      tariffs.find((t) => conn.tariff_ids?.includes(t.id)) ??
+                      defaultTariff;
+
+                    return (
+                      <div
+                        key={conn.id}
+                        className="flex items-center justify-between gap-2 bg-card rounded-xl p-2.5 border border-border"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                            <Zap className="size-3.5 text-emerald-500 shrink-0" />
+                            <span>
+                              #{conn.id} •{" "}
+                              {formatConnectorStandard(conn.standard)}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-muted-foreground mt-0.5">
+                            {powerKw ? `${powerKw} kW` : "Standard"} •{" "}
+                            {conn.power_type || "AC"} •{" "}
+                            {getTariffRateLabel(connTariff)}
+                          </div>
+                        </div>
+
+                        {activeOnEvse ? (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            disabled={busyKey === `stop-${activeOnEvse.id}`}
+                            onClick={() => handleStop(activeOnEvse)}
+                          >
+                            <Square className="size-3.5" />
+                            {busyKey === `stop-${activeOnEvse.id}`
+                              ? "Stopping..."
+                              : "Stop"}
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant={isAvailable ? "default" : "secondary"}
+                            disabled={busyKey === key}
+                            onClick={() => handleStart(evse, conn.id)}
+                          >
+                            <Play className="size-3.5" />
+                            {busyKey === key ? "Starting..." : "Start"}
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            );
+          })
+        )}
       </div>
     </Card>
   );
