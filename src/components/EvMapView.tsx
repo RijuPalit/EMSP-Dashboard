@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { MergedSession } from "../hooks/useEmspData";
 import type {
+  CsmsCharger,
   OcpiEvse,
   OcpiLocation,
   OcpiTariff,
@@ -54,6 +55,7 @@ interface EvMapViewProps {
   onSelectTokenUid: (uid: string) => void;
   activeSessions: MergedSession[];
   onSessionChanged: () => void;
+  chargers?: CsmsCharger[];
   vehicleCapacityKwh?: number | null;
   onSimulateStart?: (
     loc: OcpiLocation,
@@ -90,6 +92,7 @@ export function EvMapView({
   onSelectTokenUid,
   activeSessions,
   onSessionChanged,
+  chargers,
   vehicleCapacityKwh,
   onSimulateStart,
   onSimulateStop,
@@ -649,6 +652,7 @@ export function EvMapView({
               onSelectTokenUid={onSelectTokenUid}
               activeSessions={activeSessions}
               onSessionChanged={onSessionChanged}
+              chargers={chargers}
               vehicleCapacityKwh={vehicleCapacityKwh}
               isPreviewMode={isPreviewMode}
               onSimulateStart={onSimulateStart}

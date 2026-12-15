@@ -10,7 +10,6 @@ import {
   MapPin,
   Phone,
   Play,
-  RefreshCw,
   ShieldCheck,
   Square,
   X,
@@ -50,6 +49,7 @@ import { cn } from "@/lib/utils";
 import { api } from "../api/client";
 import type { MergedSession } from "../hooks/useEmspData";
 import type {
+  CsmsCharger,
   OcpiEvse,
   OcpiLocation,
   OcpiTariff,
@@ -73,6 +73,7 @@ interface StationDetailPanelProps {
   onSelectTokenUid: (uid: string) => void;
   activeSessions: MergedSession[];
   onSessionChanged: () => void;
+  chargers?: CsmsCharger[];
   vehicleCapacityKwh?: number | null;
   isPreviewMode: boolean;
   onSimulateStart?: (
@@ -85,18 +86,39 @@ interface StationDetailPanelProps {
 
 const STATIC_DEMO_OTP = "123456";
 
-function generateRandomUuid(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
-    const r = (Math.random() * 16) | 0;
-    const v = ch === "x" ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
+function generateRandomThreeDigitTag(): string {
+  return String(Math.floor(100 + Math.random() * 900));
+}
+
+function resolveNumericEvseId(
+  evse: OcpiEvse,
+  connectorId: string,
+  chargers: CsmsCharger[]
+): number {
+  const matchedCharger = chargers.find((c) => {
+    const cpId = c.charge_point_id ?? c.chargePointId;
+    return cpId === evse.uid || (evse.evse_id != null && cpId === evse.evse_id);
   });
+
+  const connectors = matchedCharger?.connectors ?? [];
+  const matchedConn =
+    connectors.find(
+      (conn) =>
+        String(conn.connector_number ?? conn.connectorNumber ?? conn.id) ===
+        String(connectorId)
+    ) ?? connectors[0];
+
+  const connEvseId =
+    matchedConn?.evse_id ?? (matchedConn as { evseId?: number } | undefined)?.evseId;
+  if (typeof connEvseId === "number" && Number.isFinite(connEvseId) && connEvseId > 0) {
+    return connEvseId;
+  }
+
+  if (evse.evse_id && /^\d+$/.test(evse.evse_id) && Number(evse.evse_id) > 0) {
+    return Number(evse.evse_id);
+  }
+
+  return Number(connectorId) || 1;
 }
 
 function getEvseBadgeClasses(
@@ -126,6 +148,7 @@ export function StationDetailPanel({
   onSelectTokenUid,
   activeSessions,
   onSessionChanged,
+  chargers = [],
   vehicleCapacityKwh = null,
   isPreviewMode,
   onSimulateStart,
@@ -149,7 +172,6 @@ export function StationDetailPanel({
   const [mobileNumber, setMobileNumber] = useState("");
   const [otpInput, setOtpInput] = useState("");
   const [otpVerified, setOtpVerified] = useState(false);
-  const [generatedUuid, setGeneratedUuid] = useState("");
   const [modalError, setModalError] = useState<string | null>(null);
 
   const resetStartModal = () => {
@@ -158,7 +180,6 @@ export function StationDetailPanel({
     setMobileNumber("");
     setOtpInput("");
     setOtpVerified(false);
-    setGeneratedUuid("");
     setModalError(null);
   };
 
@@ -167,7 +188,6 @@ export function StationDetailPanel({
     setMobileNumber("");
     setOtpInput("");
     setOtpVerified(false);
-    setGeneratedUuid("");
     setModalError(null);
     setPendingStart({ evse, connectorId });
   };
@@ -212,7 +232,6 @@ export function StationDetailPanel({
     setModalError(null);
     setOtpInput("");
     setOtpVerified(false);
-    setGeneratedUuid("");
     setAuthStep("otp");
   };
 
@@ -221,11 +240,9 @@ export function StationDetailPanel({
     setOtpInput(cleaned);
     if (cleaned === STATIC_DEMO_OTP) {
       setOtpVerified(true);
-      setGeneratedUuid((prev) => prev || generateRandomUuid());
       setModalError(null);
     } else {
       setOtpVerified(false);
-      setGeneratedUuid("");
       if (modalError) setModalError(null);
     }
   };
@@ -233,21 +250,16 @@ export function StationDetailPanel({
   const handleVerifyOtp = () => {
     if (otpInput !== STATIC_DEMO_OTP) {
       setOtpVerified(false);
-      setGeneratedUuid("");
-      setModalError("Invalid OTP. Please enter 123456.");
+      setModalError("Invalid OTP. Please enter Valid OTP.");
       return;
     }
     setOtpVerified(true);
-    setGeneratedUuid((prev) => prev || generateRandomUuid());
     setModalError(null);
   };
 
-  const handleStart = async (
-    evse: OcpiEvse,
-    connectorId: string,
-    sessionUuid: string
-  ) => {
+  const handleStart = async (evse: OcpiEvse, connectorId: string) => {
     const key = `${evse.uid}-${connectorId}`;
+    const idTag = generateRandomThreeDigitTag();
     setBusyKey(key);
     setFeedback(null);
 
@@ -263,21 +275,20 @@ export function StationDetailPanel({
     }
 
     try {
-      const tokenUid = sessionUuid || selectedTokenUid || tokens[0]?.uid || "TAG-001";
       // 1. Optional real-time token authorization check
       try {
-        await api.authorizeToken(tokenUid);
+        await api.authorizeToken(idTag);
       } catch {
         // Proceed even if token auth endpoint is optional
       }
 
       // 2. Dispatch OCPI 2.2.1 START_SESSION command
       const res = await api.startSessionCommand({
-        authorization_reference: tokenUid,
+        authorization_reference: idTag,
         token: {
-          uid: tokenUid,
+          uid: idTag,
           type: "APP_USER",
-          contract_id: tokenUid,
+          contract_id: idTag,
         },
         location_id: detailedLocation.id,
         evse_uid: evse.uid,
@@ -289,7 +300,8 @@ export function StationDetailPanel({
         // Fallback to direct OCPP remote-start if OCPI command rejected
         await api.remoteStart(evse.uid, {
           connectorNumber: Number(connectorId) || 1,
-          idTag: tokenUid,
+          evseId: resolveNumericEvseId(evse, connectorId, chargers),
+          idTag,
         });
       }
 
@@ -302,10 +314,10 @@ export function StationDetailPanel({
     } catch (err) {
       // Try direct OCPP remote-start fallback
       try {
-        const tokenUid = sessionUuid || selectedTokenUid || tokens[0]?.uid || "TAG-001";
         await api.remoteStart(evse.uid, {
           connectorNumber: Number(connectorId) || 1,
-          idTag: tokenUid,
+          evseId: resolveNumericEvseId(evse, connectorId, chargers),
+          idTag,
         });
         setFeedback({
           type: "success",
@@ -750,9 +762,8 @@ export function StationDetailPanel({
             </DialogTitle>
             <DialogDescription>
               {pendingStart
-                ? `Verify your mobile number to start ${
-                    pendingStart.evse.evse_id || pendingStart.evse.uid
-                  } (Connector #${pendingStart.connectorId}).`
+                ? `Verify your mobile number to start ${pendingStart.evse.evse_id || pendingStart.evse.uid
+                } (Connector #${pendingStart.connectorId}).`
                 : "Verify your mobile number to start charging."}
             </DialogDescription>
           </DialogHeader>
@@ -820,7 +831,6 @@ export function StationDetailPanel({
                       setAuthStep("mobile");
                       setOtpInput("");
                       setOtpVerified(false);
-                      setGeneratedUuid("");
                       setModalError(null);
                     }}
                   >
@@ -833,7 +843,6 @@ export function StationDetailPanel({
                     onClick={() => {
                       setOtpInput("");
                       setOtpVerified(false);
-                      setGeneratedUuid("");
                       setModalError(null);
                     }}
                   >
@@ -842,12 +851,12 @@ export function StationDetailPanel({
                 </div>
               </div>
 
-              <Alert className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300">
+              {/* <Alert className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300">
                 <Info className="size-4" />
                 <AlertDescription className="text-xs text-current">
                   Demo OTP: <strong className="font-mono">123456</strong>
                 </AlertDescription>
-              </Alert>
+              </Alert> */}
 
               <div className="space-y-2">
                 <Label htmlFor="driver-otp-input">Enter 6-digit OTP</Label>
@@ -889,49 +898,15 @@ export function StationDetailPanel({
                 </div>
               </div>
 
-              {otpVerified && generatedUuid && (
-                <div className="space-y-2">
-                  <Label htmlFor="session-uuid-input">
-                    Session / Token UUID (Auto-generated)
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="session-uuid-input"
-                      readOnly
-                      value={generatedUuid}
-                      className="font-mono text-xs bg-muted/50"
-                    />
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="outline"
-                          aria-label="Regenerate UUID"
-                          onClick={() => setGeneratedUuid(generateRandomUuid())}
-                        >
-                          <RefreshCw className="size-3.5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Regenerate UUID</TooltipContent>
-                    </Tooltip>
-                  </div>
-                </div>
-              )}
-
               <DialogFooter>
                 <Button variant="outline" onClick={resetStartModal}>
                   Cancel
                 </Button>
                 <Button
-                  disabled={!otpVerified || !generatedUuid || busyKey !== null}
+                  disabled={!otpVerified || busyKey !== null}
                   onClick={() => {
                     if (pendingStart) {
-                      handleStart(
-                        pendingStart.evse,
-                        pendingStart.connectorId,
-                        generatedUuid
-                      );
+                      handleStart(pendingStart.evse, pendingStart.connectorId);
                     }
                   }}
                 >

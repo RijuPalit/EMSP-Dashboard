@@ -45,6 +45,7 @@ import {
 export function App() {
   const {
     health,
+    chargers,
     effectiveLocations,
     mergedSessions,
     activeSessions,
@@ -455,6 +456,7 @@ export function App() {
               onSimulateStart={handleSimulateStart}
               onSimulateStop={handleSimulateStop}
               vehicleCapacityKwh={vehicleCapacityKwh}
+              chargers={chargers}
             />
           </TabsContent>
 
