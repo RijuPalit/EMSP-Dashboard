@@ -5,9 +5,12 @@ import {
   CheckCircle2,
   ExternalLink,
   Info,
+  KeyRound,
   Loader2,
   MapPin,
+  Phone,
   Play,
+  RefreshCw,
   ShieldCheck,
   Square,
   X,
@@ -20,6 +23,16 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -70,6 +83,22 @@ interface StationDetailPanelProps {
   onSimulateStop?: (sessionId: string) => void;
 }
 
+const STATIC_DEMO_OTP = "123456";
+
+function generateRandomUuid(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (ch) => {
+    const r = (Math.random() * 16) | 0;
+    const v = ch === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 function getEvseBadgeClasses(
   color: "success" | "accent" | "warning" | "danger" | "default"
 ) {
@@ -112,6 +141,37 @@ export function StationDetailPanel({
     message: string;
   } | null>(null);
 
+  const [pendingStart, setPendingStart] = useState<{
+    evse: OcpiEvse;
+    connectorId: string;
+  } | null>(null);
+  const [authStep, setAuthStep] = useState<"mobile" | "otp">("mobile");
+  const [mobileNumber, setMobileNumber] = useState("");
+  const [otpInput, setOtpInput] = useState("");
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [generatedUuid, setGeneratedUuid] = useState("");
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const resetStartModal = () => {
+    setPendingStart(null);
+    setAuthStep("mobile");
+    setMobileNumber("");
+    setOtpInput("");
+    setOtpVerified(false);
+    setGeneratedUuid("");
+    setModalError(null);
+  };
+
+  const openStartModal = (evse: OcpiEvse, connectorId: string) => {
+    setAuthStep("mobile");
+    setMobileNumber("");
+    setOtpInput("");
+    setOtpVerified(false);
+    setGeneratedUuid("");
+    setModalError(null);
+    setPendingStart({ evse, connectorId });
+  };
+
   useEffect(() => {
     setDetailedLocation(location);
     setFeedback(null);
@@ -143,7 +203,50 @@ export function StationDetailPanel({
   const coords = getLocationCoords(detailedLocation);
   const defaultTariff = tariffs[0];
 
-  const handleStart = async (evse: OcpiEvse, connectorId: string) => {
+  const handleSendOtp = () => {
+    const digits = mobileNumber.replace(/\D/g, "");
+    if (digits.length < 10) {
+      setModalError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    setModalError(null);
+    setOtpInput("");
+    setOtpVerified(false);
+    setGeneratedUuid("");
+    setAuthStep("otp");
+  };
+
+  const handleOtpChange = (value: string) => {
+    const cleaned = value.replace(/\D/g, "").slice(0, 6);
+    setOtpInput(cleaned);
+    if (cleaned === STATIC_DEMO_OTP) {
+      setOtpVerified(true);
+      setGeneratedUuid((prev) => prev || generateRandomUuid());
+      setModalError(null);
+    } else {
+      setOtpVerified(false);
+      setGeneratedUuid("");
+      if (modalError) setModalError(null);
+    }
+  };
+
+  const handleVerifyOtp = () => {
+    if (otpInput !== STATIC_DEMO_OTP) {
+      setOtpVerified(false);
+      setGeneratedUuid("");
+      setModalError("Invalid OTP. Please enter 123456.");
+      return;
+    }
+    setOtpVerified(true);
+    setGeneratedUuid((prev) => prev || generateRandomUuid());
+    setModalError(null);
+  };
+
+  const handleStart = async (
+    evse: OcpiEvse,
+    connectorId: string,
+    sessionUuid: string
+  ) => {
     const key = `${evse.uid}-${connectorId}`;
     setBusyKey(key);
     setFeedback(null);
@@ -155,11 +258,12 @@ export function StationDetailPanel({
         message: `Started simulated session on ${evse.uid} (Connector ${connectorId}). Watch live MeterValue polling above!`,
       });
       setBusyKey(null);
+      resetStartModal();
       return;
     }
 
     try {
-      const tokenUid = selectedTokenUid || tokens[0]?.uid || "TAG-001";
+      const tokenUid = sessionUuid || selectedTokenUid || tokens[0]?.uid || "TAG-001";
       // 1. Optional real-time token authorization check
       try {
         await api.authorizeToken(tokenUid);
@@ -169,9 +273,10 @@ export function StationDetailPanel({
 
       // 2. Dispatch OCPI 2.2.1 START_SESSION command
       const res = await api.startSessionCommand({
+        authorization_reference: tokenUid,
         token: {
           uid: tokenUid,
-          type: "RFID",
+          type: "APP_USER",
           contract_id: tokenUid,
         },
         location_id: detailedLocation.id,
@@ -193,10 +298,11 @@ export function StationDetailPanel({
         message: `Start command accepted for ${evse.uid} (Connector ${connectorId}). Polling live meter values...`,
       });
       onSessionChanged();
+      resetStartModal();
     } catch (err) {
       // Try direct OCPP remote-start fallback
       try {
-        const tokenUid = selectedTokenUid || tokens[0]?.uid || "TAG-001";
+        const tokenUid = sessionUuid || selectedTokenUid || tokens[0]?.uid || "TAG-001";
         await api.remoteStart(evse.uid, {
           connectorNumber: Number(connectorId) || 1,
           idTag: tokenUid,
@@ -206,6 +312,7 @@ export function StationDetailPanel({
           message: `RemoteStart sent to ${evse.uid}. Polling live meter values...`,
         });
         onSessionChanged();
+        resetStartModal();
       } catch (fallbackErr) {
         setFeedback({
           type: "danger",
@@ -216,6 +323,7 @@ export function StationDetailPanel({
                 ? err.message
                 : "Failed to start session",
         });
+        resetStartModal();
       }
     } finally {
       setBusyKey(null);
@@ -611,7 +719,7 @@ export function StationDetailPanel({
                             size="sm"
                             variant={isAvailable ? "default" : "secondary"}
                             disabled={busyKey === key}
-                            onClick={() => handleStart(evse, conn.id)}
+                            onClick={() => openStartModal(evse, conn.id)}
                           >
                             <Play className="size-3.5" />
                             {busyKey === key ? "Starting..." : "Start"}
@@ -626,6 +734,224 @@ export function StationDetailPanel({
           })
         )}
       </div>
+
+      {/* Start Charging Verification Modal (Mobile -> Static OTP -> Auto UUID) */}
+      <Dialog
+        open={pendingStart !== null}
+        onOpenChange={(open) => {
+          if (!open) resetStartModal();
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldCheck className="size-5 text-primary" />
+              Start Charging Verification
+            </DialogTitle>
+            <DialogDescription>
+              {pendingStart
+                ? `Verify your mobile number to start ${
+                    pendingStart.evse.evse_id || pendingStart.evse.uid
+                  } (Connector #${pendingStart.connectorId}).`
+                : "Verify your mobile number to start charging."}
+            </DialogDescription>
+          </DialogHeader>
+
+          {modalError && (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" />
+              <AlertDescription className="text-xs">
+                {modalError}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {authStep === "mobile" ? (
+            <div className="space-y-4 py-1">
+              <div className="space-y-2">
+                <Label htmlFor="driver-mobile-input">Mobile Number</Label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                  <Input
+                    id="driver-mobile-input"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="+91 98765 43210"
+                    value={mobileNumber}
+                    onChange={(e) => {
+                      setMobileNumber(e.target.value);
+                      if (modalError) setModalError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleSendOtp();
+                      }
+                    }}
+                    className="pl-9"
+                    autoFocus
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Enter your 10-digit mobile number to receive a one-time passcode.
+                </p>
+              </div>
+
+              <DialogFooter>
+                <Button variant="outline" onClick={resetStartModal}>
+                  Cancel
+                </Button>
+                <Button onClick={handleSendOtp}>Send OTP</Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <div className="space-y-4 py-1">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <span className="text-muted-foreground">Mobile: </span>
+                  <strong className="text-foreground">{mobileNumber}</strong>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setAuthStep("mobile");
+                      setOtpInput("");
+                      setOtpVerified(false);
+                      setGeneratedUuid("");
+                      setModalError(null);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setOtpInput("");
+                      setOtpVerified(false);
+                      setGeneratedUuid("");
+                      setModalError(null);
+                    }}
+                  >
+                    Resend OTP
+                  </Button>
+                </div>
+              </div>
+
+              <Alert className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300">
+                <Info className="size-4" />
+                <AlertDescription className="text-xs text-current">
+                  Demo OTP: <strong className="font-mono">123456</strong>
+                </AlertDescription>
+              </Alert>
+
+              <div className="space-y-2">
+                <Label htmlFor="driver-otp-input">Enter 6-digit OTP</Label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <KeyRound className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                    <Input
+                      id="driver-otp-input"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      placeholder="123456"
+                      value={otpInput}
+                      onChange={(e) => handleOtpChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleVerifyOtp();
+                        }
+                      }}
+                      className="pl-9 font-mono tracking-widest"
+                      autoFocus
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant={otpVerified ? "secondary" : "outline"}
+                    onClick={handleVerifyOtp}
+                  >
+                    {otpVerified ? (
+                      <>
+                        <CheckCircle2 className="size-4 text-emerald-500" />
+                        Verified
+                      </>
+                    ) : (
+                      "Verify OTP"
+                    )}
+                  </Button>
+                </div>
+              </div>
+
+              {otpVerified && generatedUuid && (
+                <div className="space-y-2">
+                  <Label htmlFor="session-uuid-input">
+                    Session / Token UUID (Auto-generated)
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="session-uuid-input"
+                      readOnly
+                      value={generatedUuid}
+                      className="font-mono text-xs bg-muted/50"
+                    />
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="outline"
+                          aria-label="Regenerate UUID"
+                          onClick={() => setGeneratedUuid(generateRandomUuid())}
+                        >
+                          <RefreshCw className="size-3.5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Regenerate UUID</TooltipContent>
+                    </Tooltip>
+                  </div>
+                </div>
+              )}
+
+              <DialogFooter>
+                <Button variant="outline" onClick={resetStartModal}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={!otpVerified || !generatedUuid || busyKey !== null}
+                  onClick={() => {
+                    if (pendingStart) {
+                      handleStart(
+                        pendingStart.evse,
+                        pendingStart.connectorId,
+                        generatedUuid
+                      );
+                    }
+                  }}
+                >
+                  {busyKey !== null ? (
+                    <>
+                      <Loader2 className="size-4 animate-spin" />
+                      Starting...
+                    </>
+                  ) : (
+                    <>
+                      <Play className="size-4" />
+                      Start Charging
+                    </>
+                  )}
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

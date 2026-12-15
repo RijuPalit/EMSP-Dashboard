@@ -128,6 +128,7 @@ export const api = {
   // OCPI Commands (Start / Stop)
   startSessionCommand: (payload: {
     response_url?: string;
+    authorization_reference?: string;
     token: { uid: string; type?: string; contract_id?: string };
     location_id: string;
     evse_uid?: string;
