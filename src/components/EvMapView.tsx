@@ -251,7 +251,7 @@ export function EvMapView({
               c.max_electric_power ? Math.round(c.max_electric_power / 1000) : 0
             )
           );
-          const shortId = evse.evse_id || evse.uid;
+          const shortId = evse.uid;
 
           rawPins.push({
             loc,
@@ -648,7 +648,7 @@ export function EvMapView({
                                   dotColor
                                 )}
                               />
-                              {evse.evse_id || evse.uid}
+                              {evse.uid}
                             </Badge>
                           );
                         })}

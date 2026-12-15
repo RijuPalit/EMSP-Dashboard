@@ -601,7 +601,7 @@ export function StationDetailPanel({
                       )}
                     />
                     <span className="font-semibold text-sm truncate">
-                      {evse.evse_id || evse.uid}
+                      {evse.uid}
                     </span>
                   </div>
                   <Badge
@@ -762,8 +762,7 @@ export function StationDetailPanel({
             </DialogTitle>
             <DialogDescription>
               {pendingStart
-                ? `Verify your mobile number to start ${pendingStart.evse.evse_id || pendingStart.evse.uid
-                } (Connector #${pendingStart.connectorId}).`
+                ? `Verify your mobile number to start ${pendingStart.evse.uid} (Connector #${pendingStart.connectorId}).`
                 : "Verify your mobile number to start charging."}
             </DialogDescription>
           </DialogHeader>
