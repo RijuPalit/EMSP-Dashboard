@@ -258,18 +258,40 @@ export interface CsmsSession {
 export interface CsmsInvoice {
   session_id?: number;
   invoice_number?: string;
+  external_tx_id?: string;
+  issued_at?: string;
+  cpo_name?: string;
+  cpo_code?: string;
+  cpo_gstin?: string;
   station_name?: string;
   charge_point_id?: string;
+  charger_type?: string;
+  ocpp_version?: string;
+  user_name?: string;
   id_tag?: string;
+  tariff_name?: string;
+  applied_rate_per_kwh?: number;
+  is_peak_applied?: boolean;
+  started_at?: string;
+  ended_at?: string;
   start_time?: string;
   end_time?: string;
+  stop_reason?: string;
   energy_kwh?: number;
+  energy_charges?: number;
+  gst_percent?: number;
+  cgst_percent?: number;
+  cgst_amount?: number;
+  sgst_percent?: number;
+  sgst_amount?: number;
+  total_gst?: number;
+  total_paid?: number;
+  currency?: string;
+  // Legacy aliases
   base_amount?: number;
   cgst_9?: number;
   sgst_9?: number;
-  total_gst?: number;
   total_amount?: number;
-  currency?: string;
   [key: string]: unknown;
 }
 

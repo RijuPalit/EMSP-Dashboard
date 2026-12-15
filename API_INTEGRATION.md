@@ -730,45 +730,88 @@ export interface OcpiCdr {
 #### `GET /api/sessions/{sessionId}/invoice`
 - **Use case:** Fetch GST tax invoice for a completed charging session.
 - **Path Params:** `sessionId` (`string | number`, URL-encoded)
+- **Important:** Mobile apps **must** read `energy_charges` (base amount) and `total_paid` (final total payable) — **not** `base_amount` / `total_amount`, which are only legacy fallback aliases. Likewise read `cgst_amount` / `sgst_amount` (and `cgst_percent` / `sgst_percent` / `gst_percent`) and `started_at` / `ended_at`.
 - **Response (`CsmsInvoice`):**
 ```ts
 export interface CsmsInvoice {
   session_id?: number;
   invoice_number?: string;
+  external_tx_id?: string;
+  issued_at?: string;
+  cpo_name?: string;
+  cpo_code?: string;
+  cpo_gstin?: string;
   station_name?: string;
   charge_point_id?: string;
+  charger_type?: string;
+  ocpp_version?: string;
+  user_name?: string;
   id_tag?: string;
+  tariff_name?: string;
+  applied_rate_per_kwh?: number;
+  is_peak_applied?: boolean;
+  started_at?: string;
+  ended_at?: string;
   start_time?: string;
   end_time?: string;
+  stop_reason?: string;
   energy_kwh?: number;
+  energy_charges?: number;
+  gst_percent?: number;
+  cgst_percent?: number;
+  cgst_amount?: number;
+  sgst_percent?: number;
+  sgst_amount?: number;
+  total_gst?: number;
+  total_paid?: number;
+  currency?: string;
+  // Legacy aliases
   base_amount?: number;
   cgst_9?: number;
   sgst_9?: number;
-  total_gst?: number;
   total_amount?: number;
-  currency?: string;
   [key: string]: unknown;
 }
 ```
 ```json
 {
-  "session_id": 42,
-  "invoice_number": "INV-2026-0042",
-  "station_name": "Salt Lake Sector V Hub",
-  "charge_point_id": "CP-001",
-  "id_tag": "472",
-  "start_time": "2026-12-15T10:00:00.000Z",
-  "end_time": "2026-12-15T10:45:00.000Z",
-  "energy_kwh": 12.5,
-  "base_amount": 250.0,
-  "cgst_9": 22.5,
-  "sgst_9": 22.5,
-  "total_gst": 45.0,
-  "total_amount": 295.0,
-  "currency": "INR"
+  "invoice_number": "INV-WB-2026-0009",
+  "session_id": 9,
+  "external_tx_id": "517828",
+  "issued_at": "2026-12-15T11:40:33.719Z",
+  "cpo_name": "Connected OCPP Network",
+  "cpo_code": "LIVE-CPO",
+  "cpo_gstin": "",
+  "station_name": "Socket-Connected Chargers",
+  "charge_point_id": "sukku",
+  "charger_type": "AC",
+  "ocpp_version": "1.6",
+  "user_name": "Guest EV Driver",
+  "id_tag": "686",
+  "tariff_name": "Default Standard Tariff",
+  "applied_rate_per_kwh": 12,
+  "is_peak_applied": false,
+  "energy_kwh": 0.153,
+  "energy_charges": 1.83,
+  "gst_percent": 18,
+  "cgst_percent": 9,
+  "cgst_amount": 0.17,
+  "sgst_percent": 9,
+  "sgst_amount": 0.16,
+  "total_gst": 0.33,
+  "total_paid": 2.16,
+  "currency": "INR",
+  "started_at": "2026-12-15T11:40:08.720Z",
+  "ended_at": "2026-12-15T11:40:33.719Z",
+  "stop_reason": "Local"
 }
 ```
-- **GST Display Fallback:** `invoice.total_gst ?? (Number(invoice.cgst_9 ?? 0) + Number(invoice.sgst_9 ?? 0))`.
+- **Field Coalescing (`SessionsView.tsx`):**
+  - **Base Amount:** `Number(invoice.energy_charges ?? invoice.base_amount ?? 0)`
+  - **CGST / SGST:** `Number(invoice.cgst_amount ?? invoice.cgst_9 ?? 0)` (`invoice.cgst_percent ?? 9`%) and `Number(invoice.sgst_amount ?? invoice.sgst_9 ?? 0)` (`invoice.sgst_percent ?? 9`%)
+  - **Total GST:** `Number(invoice.total_gst ?? (cgstAmt + sgstAmt))`
+  - **Total Payable:** `Number(invoice.total_paid ?? invoice.total_amount ?? 0)`
+  - **Timestamps:** `invoice.started_at || invoice.start_time`, `invoice.ended_at ?? invoice.end_time`
 
 ---
 
@@ -940,7 +983,7 @@ export interface OcpiTariff {
 ### 3.4 Invoice / CDR Mapping & Mixed Payload Gotchas
 - **OCPI CDRs vs. CSMS Invoices:**
   - `/ocpi/2.2.1/cdrs` gives standardized `OcpiCdr[]` where `cdr.session_id` links back to the session `id`, `total_energy` is in kWh, and cost is `cdr.total_cost?.incl_vat ?? cdr.total_cost?.excl_vat ?? 0`.
-  - `/api/sessions/{sessionId}/invoice` gives Indian GST breakdown (`base_amount`, `cgst_9`, `sgst_9`, `total_gst`, `total_amount`, `invoice_number`). Call it on-demand when the user taps "GST Invoice" on a completed session.
+  - `/api/sessions/{sessionId}/invoice` gives Indian GST breakdown (`energy_charges`, `cgst_percent`, `cgst_amount`, `sgst_percent`, `sgst_amount`, `gst_percent`, `total_gst`, `total_paid`, `invoice_number`, `tariff_name`, `applied_rate_per_kwh`, `cpo_name`, `user_name`, `started_at`, `ended_at`, `stop_reason`). **Always read `energy_charges` and `total_paid` (not `base_amount` / `total_amount`).** Call it on-demand when the user taps "GST Invoice" on a completed session.
 - **Session `total_cost` polymorphism:** `CsmsSession.total_cost` is a `number`, whereas `OcpiSession.total_cost` may be either `{ excl_vat?: number; incl_vat?: number }` or a `number`. Always handle both forms when merging.
 - **Power units:** `OcpiConnector.max_electric_power` is in **Watts** (`Math.round(max_electric_power / 1000)` for kW), whereas `CsmsChargerConnector.max_power_kw` and `MergedSession.powerKw` are already in **kW**.
 - **Energy/Meter units:** `kwh` / `energy_kwh` are in **kWh**; `meter_value_wh` / `meter_value` are in **Wh**.

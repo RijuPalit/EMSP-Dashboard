@@ -205,38 +205,97 @@ export function SessionsView({ sessions, cdrs, onRefresh }: SessionsViewProps) {
             </DialogDescription>
           </DialogHeader>
           <Separator />
-          {invoice && (
-            <div className="grid grid-cols-2 gap-4 text-sm py-2">
-              <div>
-                <div className="text-xs text-muted-foreground">Energy</div>
-                <div className="font-semibold tabular-nums mt-0.5">
-                  {Number(invoice.energy_kwh ?? 0).toFixed(3)} kWh
+          {invoice && (() => {
+            const currency = invoice.currency || "INR";
+            const baseAmount = Number(invoice.energy_charges ?? invoice.base_amount ?? 0);
+            const cgstPct = invoice.cgst_percent ?? 9;
+            const sgstPct = invoice.sgst_percent ?? 9;
+            const cgstAmt = Number(invoice.cgst_amount ?? invoice.cgst_9 ?? 0);
+            const sgstAmt = Number(invoice.sgst_amount ?? invoice.sgst_9 ?? 0);
+            const totalGst = Number(invoice.total_gst ?? cgstAmt + sgstAmt);
+            const totalPayable = Number(invoice.total_paid ?? invoice.total_amount ?? 0);
+            const startTime = invoice.started_at || invoice.start_time;
+            const endTime = invoice.ended_at ?? invoice.end_time;
+
+            return (
+              <div className="space-y-4 py-2 text-sm">
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-xs text-muted-foreground">Operator</div>
+                    <div className="font-medium mt-0.5">
+                      {invoice.cpo_name || "Connected OCPP Network"}
+                      {invoice.cpo_gstin ? (
+                        <span className="text-xs text-muted-foreground ml-1">
+                          (GSTIN: {invoice.cpo_gstin})
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground">Driver / Token</div>
+                    <div className="font-medium mt-0.5">
+                      {invoice.user_name || "EV Driver"}
+                      {invoice.id_tag ? (
+                        <span className="font-mono text-xs text-muted-foreground ml-1.5">
+                          ({invoice.id_tag})
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground">Tariff / Rate</div>
+                    <div className="font-medium mt-0.5 tabular-nums">
+                      {invoice.applied_rate_per_kwh != null
+                        ? `${invoice.tariff_name || "Tariff"} • ${currency} ${invoice.applied_rate_per_kwh}/kWh`
+                        : invoice.tariff_name || "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground">Duration</div>
+                    <div className="font-medium tabular-nums mt-0.5">
+                      {startTime ? formatDuration(startTime, endTime) : "—"}
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <div className="text-xs text-muted-foreground">Energy</div>
+                    <div className="font-semibold tabular-nums mt-0.5">
+                      {Number(invoice.energy_kwh ?? 0).toFixed(3)} kWh
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground">Base Amount</div>
+                    <div className="font-semibold tabular-nums mt-0.5">
+                      {currency} {baseAmount.toFixed(2)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground">
+                      CGST ({cgstPct}%) + SGST ({sgstPct}%)
+                    </div>
+                    <div className="font-semibold tabular-nums mt-0.5">
+                      {currency} {totalGst.toFixed(2)}
+                      {(cgstAmt > 0 || sgstAmt > 0) && (
+                        <span className="text-xs font-normal text-muted-foreground ml-1.5">
+                          ({cgstAmt.toFixed(2)} + {sgstAmt.toFixed(2)})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-xs text-muted-foreground">Total Payable</div>
+                    <div className="font-bold text-primary tabular-nums mt-0.5">
+                      {currency} {totalPayable.toFixed(2)}
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Base Amount</div>
-                <div className="font-semibold tabular-nums mt-0.5">
-                  {invoice.currency || "INR"} {Number(invoice.base_amount ?? 0).toFixed(2)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">CGST (9%) + SGST (9%)</div>
-                <div className="font-semibold tabular-nums mt-0.5">
-                  {invoice.currency || "INR"}{" "}
-                  {Number(
-                    invoice.total_gst ??
-                      Number(invoice.cgst_9 ?? 0) + Number(invoice.sgst_9 ?? 0)
-                  ).toFixed(2)}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-muted-foreground">Total Payable</div>
-                <div className="font-bold text-primary tabular-nums mt-0.5">
-                  {invoice.currency || "INR"} {Number(invoice.total_amount ?? 0).toFixed(2)}
-                </div>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
