@@ -20,11 +20,11 @@ import type {
 
 export const DEFAULT_API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ??
-  "https://tanks-coffee-reviewer-classification.trycloudflare.com";
+  "https://web-socket.weavers-web.com";
 
 export const DEFAULT_OCPP_WS_URL =
   import.meta.env.VITE_OCPP_WS_URL ??
-  "wss://tanks-coffee-reviewer-classification.trycloudflare.com/ocpp";
+  "wss://web-socket.weavers-web.com/ocpp";
 
 export const DEFAULT_POLL_INTERVAL_MS =
   Number(import.meta.env.VITE_METER_POLL_INTERVAL_MS) || 3000;
@@ -37,6 +37,7 @@ export function getApiBaseUrl(): string {
   return (stored || DEFAULT_API_BASE_URL)
     .replace(/^wss:\/\//i, "https://")
     .replace(/^ws:\/\//i, "http://")
+    .replace(/^http:\/\/web-socket\.weavers-web\.com/i, "https://web-socket.weavers-web.com")
     .replace(/\/+$/, "");
 }
 
@@ -52,7 +53,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${baseUrl}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(init?.headers ?? {}),
     },
   });

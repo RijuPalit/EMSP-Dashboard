@@ -9,29 +9,32 @@
 ### Default Configuration
 ```ts
 export const DEFAULT_API_BASE_URL =
-  "https://tanks-coffee-reviewer-classification.trycloudflare.com";
+  "https://web-socket.weavers-web.com";
 
 export const DEFAULT_OCPP_WS_URL =
-  "wss://tanks-coffee-reviewer-classification.trycloudflare.com/ocpp";
+  "wss://web-socket.weavers-web.com/ocpp";
 
 export const DEFAULT_POLL_INTERVAL_MS = 3000;
 export const DEFAULT_TOKEN_UID = "TAG-001";
 ```
 
+> **Important (`https://` required):** Always use `https://web-socket.weavers-web.com` (not `http://`). `http://web-socket.weavers-web.com` returns an Nginx `301 Moved Permanently` redirect to `https://` without CORS headers, which breaks browser CORS preflight `OPTIONS` requests.
+
 ### Base URL Normalization
-If your app allows overriding the base URL (for example via settings/local storage), normalize it before building request URLs:
+If your app allows overriding the base URL (for example via settings/local storage), normalize it before building request URLs (upgrading `http://web-socket.weavers-web.com` to `https://`):
 ```ts
 function normalizeBaseUrl(rawUrl: string): string {
   return rawUrl
     .trim()
     .replace(/^wss:\/\//i, "https://")
     .replace(/^ws:\/\//i, "http://")
+    .replace(/^http:\/\/web-socket\.weavers-web\.com/i, "https://web-socket.weavers-web.com")
     .replace(/\/+$/, "");
 }
 ```
 
 ### Standard Request Headers
-Send JSON headers on all REST/OCPI requests:
+Send JSON `Content-Type` on requests with a body (`POST` / `PUT`) — omit it on `GET` requests without a body so browsers avoid unnecessary CORS preflight `OPTIONS` calls:
 ```http
 Content-Type: application/json
 ```
@@ -109,7 +112,7 @@ export interface OcpiVersion {
   "data": [
     {
       "version": "2.2.1",
-      "url": "https://tanks-coffee-reviewer-classification.trycloudflare.com/ocpi/2.2.1"
+      "url": "https://web-socket.weavers-web.com/ocpi/2.2.1"
     }
   ],
   "status_code": 1000,
