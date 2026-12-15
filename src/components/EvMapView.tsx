@@ -193,7 +193,7 @@ export function EvMapView({
     tileLayerRef.current = layer;
   }, [isDark]);
 
-  // Update station markers whenever filteredLocations or selectedLocation changes
+  // Update station/EVSE markers whenever filteredLocations, selectedLocation, or activeSessions changes
   useEffect(() => {
     const map = mapRef.current;
     const layer = markersLayerRef.current;
@@ -202,95 +202,154 @@ export function EvMapView({
     layer.clearLayers();
     const bounds: [number, number][] = [];
 
+    type PinItem = {
+      loc: OcpiLocation;
+      coords: [number, number];
+      shortId: string;
+      tooltipTitle: string;
+      status: string;
+      maxKw: number;
+    };
+
+    const rawPins: PinItem[] = [];
+
     for (const loc of filteredLocations) {
       const avail = getStationAvailability(loc);
-      const isSelected = loc.id === selectedLocation?.id;
+      const locFallback = getLocationCoords(loc);
+      const evses = loc.evses ?? [];
 
-      // Collect unique valid coordinates from EVSEs first, or fall back to location coordinates
-      const coordPoints: Array<{ coords: [number, number]; label: string }> =
-        [];
-      const seenKeys = new Set<string>();
+      if (evses.length > 0) {
+        for (const evse of evses) {
+          const lat = Number(evse.coordinates?.latitude);
+          const lng = Number(evse.coordinates?.longitude);
+          const hasValidEvseCoords =
+            evse.coordinates?.latitude != null &&
+            evse.coordinates?.longitude != null &&
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            (lat !== 0 || lng !== 0) &&
+            Math.abs(lat) <= 90 &&
+            Math.abs(lng) <= 180;
 
-      for (const evse of loc.evses ?? []) {
-        const lat = Number(evse.coordinates?.latitude);
-        const lng = Number(evse.coordinates?.longitude);
-        if (
-          Number.isFinite(lat) &&
-          Number.isFinite(lng) &&
-          (lat !== 0 || lng !== 0)
-        ) {
-          const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
-          if (!seenKeys.has(key)) {
-            seenKeys.add(key);
-            coordPoints.push({
-              coords: [lat, lng],
-              label: `${loc.name} (${evse.evse_id || evse.uid})`,
-            });
-          }
+          const coords: [number, number] | null = hasValidEvseCoords
+            ? [lat, lng]
+            : locFallback;
+          if (!coords) continue;
+
+          const hasActiveSession = activeSessions.some(
+            (s) =>
+              s.evseUid === evse.uid ||
+              s.chargePointId === evse.uid ||
+              (evse.evse_id != null && s.chargePointId === evse.evse_id)
+          );
+          const status = hasActiveSession
+            ? "CHARGING"
+            : (evse.status || "UNKNOWN").toUpperCase();
+          const maxKw = Math.max(
+            0,
+            ...(evse.connectors ?? []).map((c) =>
+              c.max_electric_power ? Math.round(c.max_electric_power / 1000) : 0
+            )
+          );
+          const shortId = evse.evse_id || evse.uid;
+
+          rawPins.push({
+            loc,
+            coords,
+            shortId,
+            tooltipTitle: `${loc.name} — ${shortId}`,
+            status,
+            maxKw: maxKw || avail.maxPowerKw || 22,
+          });
         }
+      } else if (locFallback) {
+        rawPins.push({
+          loc,
+          coords: locFallback,
+          shortId: loc.name,
+          tooltipTitle: loc.name,
+          status: avail.status,
+          maxKw: avail.maxPowerKw || 22,
+        });
       }
+    }
 
-      if (coordPoints.length === 0) {
-        const fallback = getLocationCoords(loc);
-        if (fallback) {
-          coordPoints.push({ coords: fallback, label: loc.name });
+    // Group pins that share the same coordinate so we can spread overlapping EVSEs
+    const groups = new Map<string, PinItem[]>();
+    for (const pin of rawPins) {
+      const key = `${pin.coords[0].toFixed(5)},${pin.coords[1].toFixed(5)}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.push(pin);
+      } else {
+        groups.set(key, [pin]);
+      }
+    }
+
+    for (const group of groups.values()) {
+      group.forEach((pin, idx) => {
+        const isSelected = pin.loc.id === selectedLocation?.id;
+        let coords = pin.coords;
+        if (group.length > 1) {
+          const offsetDeg = 0.00022;
+          const angle = (2 * Math.PI * idx) / group.length;
+          coords = [
+            pin.coords[0] + offsetDeg * Math.sin(angle),
+            pin.coords[1] + offsetDeg * Math.cos(angle),
+          ];
         }
-      }
-
-      for (const pt of coordPoints) {
-        const { coords, label } = pt;
         bounds.push(coords);
 
         const bgColor =
-          avail.status === "AVAILABLE"
+          pin.status === "AVAILABLE"
             ? "#10b981"
-            : avail.status === "CHARGING"
+            : pin.status === "CHARGING" || pin.status === "RESERVED"
               ? "#0ea5e9"
               : "#71717a";
 
         const ringStyle = isSelected
-          ? "box-shadow: 0 0 0 4px rgba(14,165,233,0.4), 0 10px 24px rgba(0,0,0,0.32); transform: scale(1.14);"
-          : "box-shadow: 0 4px 12px rgba(0,0,0,0.25);";
+          ? "box-shadow: 0 0 0 4px rgba(14,165,233,0.4), 0 10px 24px rgba(0,0,0,0.32); transform: translate(-50%, -50%) scale(1.1);"
+          : "box-shadow: 0 4px 12px rgba(0,0,0,0.25); transform: translate(-50%, -50%);";
 
         const iconHtml = `
           <div style="
-            display:flex;
+            display:inline-flex;
             align-items:center;
-            gap:5px;
-            padding:5px 10px;
+            gap:4px;
+            padding:4px 9px;
             border-radius:9999px;
             background:${bgColor};
             color:#ffffff;
             font-weight:700;
-            font-size:12px;
+            font-size:11px;
             border:2px solid #ffffff;
             white-space:nowrap;
             transition:transform 0.15s ease;
             ${ringStyle}
           ">
             <span>⚡</span>
-            <span>${avail.availableEvses}/${avail.totalEvses}</span>
+            <span>${pin.shortId}</span>
           </div>
         `;
 
         const icon = L.divIcon({
           html: iconHtml,
           className: "emsp-ev-marker",
-          iconSize: [68, 32],
-          iconAnchor: [34, 16],
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
         });
 
         const marker = L.marker(coords, { icon });
         marker.bindTooltip(
-          `<strong>${label}</strong><br/>${avail.availableEvses}/${avail.totalEvses} free • Up to ${avail.maxPowerKw || 22} kW`,
+          `<strong>${pin.tooltipTitle}</strong><br/>${pin.status} • Up to ${pin.maxKw} kW`,
           { direction: "top", offset: [0, -14] }
         );
         marker.on("click", () => {
-          onSelectLocation(loc);
+          onSelectLocation(pin.loc);
           map.flyTo(coords, Math.max(map.getZoom(), 14), { duration: 0.45 });
         });
         marker.addTo(layer);
-      }
+      });
     }
 
     const boundsKey = bounds
@@ -304,7 +363,7 @@ export function EvMapView({
       lastBoundsKeyRef.current = boundsKey;
       map.fitBounds(bounds, { padding: [48, 48], maxZoom: 14 });
     }
-  }, [filteredLocations, selectedLocation, onSelectLocation]);
+  }, [filteredLocations, selectedLocation, activeSessions, onSelectLocation]);
 
   const handleLocateMe = () => {
     if (!navigator.geolocation || !mapRef.current) return;
@@ -556,6 +615,45 @@ export function EvMapView({
                         </span>
                       )}
                     </div>
+
+                    {(loc.evses ?? []).length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        {(loc.evses ?? []).map((evse) => {
+                          const isCharging = activeSessions.some(
+                            (s) =>
+                              s.evseUid === evse.uid ||
+                              s.chargePointId === evse.uid ||
+                              (evse.evse_id != null &&
+                                s.chargePointId === evse.evse_id)
+                          );
+                          const st = isCharging
+                            ? "CHARGING"
+                            : (evse.status || "UNKNOWN").toUpperCase();
+                          const dotColor =
+                            st === "AVAILABLE"
+                              ? "bg-emerald-500"
+                              : st === "CHARGING" || st === "RESERVED"
+                                ? "bg-sky-500"
+                                : "bg-zinc-400";
+
+                          return (
+                            <Badge
+                              key={evse.uid}
+                              variant="outline"
+                              className="text-[10px] font-medium gap-1.5 px-1.5 py-0.5 text-muted-foreground"
+                            >
+                              <span
+                                className={cn(
+                                  "size-1.5 rounded-full shrink-0",
+                                  dotColor
+                                )}
+                              />
+                              {evse.evse_id || evse.uid}
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between mt-3 pt-2 border-t border-border text-xs">
                       <span className="inline-flex items-center gap-1 font-semibold text-foreground tabular-nums">
