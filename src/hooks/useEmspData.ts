@@ -269,19 +269,34 @@ export function useEmspData() {
         id,
         chargePointId: s.charge_point_id || s.chargePointId || "Unknown",
         stationName: s.station_name || "EV Charging Station",
+        locationId: s.station_id != null ? String(s.station_id) : undefined,
+        evseUid: s.charge_point_id || s.chargePointId || undefined,
+        connectorId:
+          s.connector_number != null
+            ? String(s.connector_number)
+            : s.connector_id != null
+              ? String(s.connector_id)
+              : undefined,
         idTag: s.id_tag || "DRIVER",
         status: (s.status || "ACTIVE").toUpperCase(),
-        startTime: s.start_time || new Date().toISOString(),
-        endTime: s.end_time,
-        kwh: Number(s.energy_kwh ?? s.kwh ?? 0),
-        powerKw: s.current_power_kw ?? s.power_kw,
-        socPercent: s.soc,
-        meterValueWh:
-          s.meter_value !== undefined
-            ? Number(s.meter_value)
-            : s.meter_start !== undefined
-              ? Number(s.meter_stop ?? s.meter_start)
+        startTime: s.started_at || s.start_time || new Date().toISOString(),
+        endTime: s.ended_at ?? s.end_time,
+        kwh: Number(s.energy_kwh ?? s.last_meter_kwh ?? s.kwh ?? 0),
+        powerKw: s.current_power_kw ?? s.power_kw ?? undefined,
+        socPercent:
+          s.soc_percent != null && Number.isFinite(Number(s.soc_percent))
+            ? Number(s.soc_percent)
+            : s.soc != null && Number.isFinite(Number(s.soc))
+              ? Number(s.soc)
               : undefined,
+        meterValueWh:
+          s.meter_value != null
+            ? Number(s.meter_value)
+            : s.last_meter_kwh != null
+              ? Math.round(Number(s.last_meter_kwh) * 1000)
+              : s.meter_start != null
+                ? Number(s.meter_stop ?? s.meter_start)
+                : undefined,
         totalCost: Number(s.total_cost ?? 0),
         currency: s.currency || "INR",
         externalTxId: s.external_tx_id,
@@ -301,16 +316,19 @@ export function useEmspData() {
         id,
         chargePointId: s.charge_point_id || s.evse_uid || existing?.chargePointId || "EVSE",
         stationName: existing?.stationName || `Location ${s.location_id ?? ""}`.trim(),
-        locationId: s.location_id,
-        evseUid: s.evse_uid,
-        connectorId: s.connector_id,
+        locationId: s.location_id ?? existing?.locationId,
+        evseUid: s.evse_uid ?? existing?.evseUid,
+        connectorId: s.connector_id ?? existing?.connectorId,
         idTag: s.cdr_token?.uid || existing?.idTag || "DRIVER",
         status: (s.status || existing?.status || "ACTIVE").toUpperCase(),
         startTime: s.start_date_time || existing?.startTime || new Date().toISOString(),
         endTime: s.end_date_time ?? existing?.endTime,
         kwh: Number(s.kwh ?? existing?.kwh ?? 0),
         powerKw: s.power_kw ?? existing?.powerKw,
-        socPercent: s.soc_percent ?? existing?.socPercent,
+        socPercent:
+          s.soc_percent != null && Number.isFinite(Number(s.soc_percent))
+            ? Number(s.soc_percent)
+            : existing?.socPercent,
         meterValueWh: s.meter_value_wh ?? existing?.meterValueWh,
         totalCost: Number(costVal),
         currency: s.currency || existing?.currency || "INR",

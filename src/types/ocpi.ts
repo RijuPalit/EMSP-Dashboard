@@ -224,20 +224,34 @@ export interface CsmsSession {
   charge_point_id?: string;
   chargePointId?: string;
   station_name?: string;
+  station_id?: number;
+  connector_id?: number;
+  connector_number?: number;
+  evse_id?: number;
   id_tag?: string;
   status: string;
+  started_at?: string;
   start_time?: string;
+  ended_at?: string | null;
   end_time?: string | null;
   energy_kwh?: number;
+  last_meter_kwh?: number;
+  meter_start_kwh?: number;
   kwh?: number;
   meter_start?: number;
   meter_stop?: number;
   meter_value?: number;
   current_power_kw?: number;
   power_kw?: number;
+  soc_percent?: number | null;
   soc?: number;
+  voltage_v?: number | null;
+  current_a?: number | null;
+  energy_cost?: number;
+  gst_amount?: number;
   total_cost?: number;
   currency?: string;
+  invoice_number?: string | null;
   external_tx_id?: string;
 }
 
