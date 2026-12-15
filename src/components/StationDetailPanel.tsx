@@ -688,8 +688,9 @@ export function StationDetailPanel({
                       : null;
                     const isAvailable =
                       !activeOnEvse &&
-                      (evse.status?.toUpperCase() === "AVAILABLE" ||
-                        conn.status?.toUpperCase() === "AVAILABLE");
+                      (conn.status
+                        ? conn.status.toUpperCase() === "AVAILABLE"
+                        : evse.status?.toUpperCase() === "AVAILABLE");
                     const connTariff =
                       tariffs.find((t) => conn.tariff_ids?.includes(t.id)) ??
                       defaultTariff;
@@ -726,17 +727,17 @@ export function StationDetailPanel({
                               ? "Stopping..."
                               : "Stop"}
                           </Button>
-                        ) : (
+                        ) : isAvailable ? (
                           <Button
                             size="sm"
-                            variant={isAvailable ? "default" : "secondary"}
+                            variant="default"
                             disabled={busyKey === key}
                             onClick={() => openStartModal(evse, conn.id)}
                           >
                             <Play className="size-3.5" />
                             {busyKey === key ? "Starting..." : "Start"}
                           </Button>
-                        )}
+                        ) : null}
                       </div>
                     );
                   })}
